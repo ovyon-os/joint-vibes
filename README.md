@@ -98,8 +98,34 @@ La passerelle `ovyon-bridge` accepte les commandes suivantes sur le topic `ovyon
 | Parler | `speak` | `{"message": "Bonjour", "lang": "fr"}` |
 | Mode | `set_mode` | `"auto"` |
 
+## Déploiement à l'échelle (bêta 100 unités)
+
+```bash
+# Provisionner 100 unités
+make provision
+
+# Déployer sur un robot
+make deploy SERIAL=JV-G1-000042
+
+# Calibration en usine
+python scripts/factory_calibrate.py --serial JV-G1-000042
+
+# Mise à jour OTA
+python scripts/ota_update.py --apply
+
+# Diagnostic
+python scripts/diagnostics.py --output /tmp/diag.json
+```
+
+## Tests
+
+```bash
+make test
+```
+
 ## Liens utiles
 
+### Technique
 - [BOM Gen 1](hardware/bom/BOM_GEN1.md)
 - [Guide de montage](hardware/docs/assembly.md)
 - [Guide de câblage](hardware/docs/wiring.md)
@@ -107,6 +133,11 @@ La passerelle `ovyon-bridge` accepte les commandes suivantes sur le topic `ovyon
 - [Guide des capteurs](hardware/docs/sensors.md)
 - [Guide d'alimentation](hardware/docs/power.md)
 - [Architecture technique](docs/architecture.md)
+- [Sécurité](docs/security.md)
+- [Dépannage](docs/troubleshooting.md)
+
+### Utilisateur
+- [Manuel de l'utilisateur](docs/operator_manual.md)
 
 ## Licence
 
