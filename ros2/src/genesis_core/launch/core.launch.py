@@ -1,5 +1,6 @@
 from launch import LaunchDescription
 from launch_ros.actions import Node
+from launch.actions import TimerAction
 
 
 def generate_launch_description():
@@ -8,13 +9,21 @@ def generate_launch_description():
             package="genesis_core",
             executable="robot_lifecycle",
             name="robot_lifecycle",
-            parameters=[{"robot_id": "joint_vibes_001"}],
             output="screen",
+            parameters=[{"use_sim_time": False}],
+            respawn=True,
         ),
-        Node(
-            package="genesis_core",
-            executable="system_monitor",
-            name="system_monitor",
-            output="log",
+        TimerAction(
+            period=2.0,
+            actions=[
+                Node(
+                    package="genesis_core",
+                    executable="system_monitor",
+                    name="system_monitor",
+                    output="log",
+                    parameters=[{"use_sim_time": False}],
+                    respawn=True,
+                ),
+            ],
         ),
     ])

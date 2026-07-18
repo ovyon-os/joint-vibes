@@ -1,11 +1,18 @@
 FROM python:3.11-slim
 
-RUN apt-get update && apt-get install -y ffmpeg && rm -rf /var/lib/apt/lists/*
-RUN pip3 install --no-cache-dir \
-    openai-whisper \
-    torch --index-url https://download.pytorch.org/whl/cpu
-RUN pip3 install --no-cache-dir numpy paho-mqtt
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY serve_whisper.py /app/
 WORKDIR /app
-CMD ["python3", "serve_whisper.py"]
+COPY ai/audio/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY ai/audio/serve_whisper.py ./serve.py
+
+ENV WHISPER_MODEL=base
+ENV DEVICE=cpu
+ENV PORT=8002
+EXPOSE 8002
+
+CMD ["python", "serve.py"]

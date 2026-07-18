@@ -10,8 +10,9 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', ['launch/ai.launch.py']),
+
     ],
-    install_requires=['setuptools'],
+    install_requires=['setuptools', 'rclpy', 'sensor_msgs', 'cv_bridge', 'opencv-python', 'httpx', 'numpy'],
     zip_safe=True,
     maintainer='SYNOMIX Labs',
     maintainer_email='dev@synomix.ai',

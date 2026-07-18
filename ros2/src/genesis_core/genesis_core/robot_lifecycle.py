@@ -1,14 +1,16 @@
 import rclpy
 from rclpy.node import Node
-from rclpy.callback_groups import ReentrantCallbackGroup
-from enum import Enum
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
+from std_msgs.msg import String, Bool
+from geometry_msgs.msg import PoseStamped
+from genesis_msgs.msg import RobotStatus, OvyonCommand, AnomalyAlert
 import json
+import subprocess
+import platform
 
-from genesis_msgs.msg import RobotStatus, OvyonCommand, NavGoal
-from std_msgs.msg import String
 
-
-class RobotState(Enum):
+class RobotState:
     IDLE = "idle"
     NAVIGATING = "navigating"
     PATROLLING = "patrolling"
@@ -18,100 +20,151 @@ class RobotState(Enum):
 
 
 class RobotLifecycle(Node):
-
     def __init__(self):
         super().__init__("robot_lifecycle")
-        self.cb_group = ReentrantCallbackGroup()
-
-        self.declare_parameter("robot_id", "joint_vibes_001")
-        self.declare_parameter("state_publish_hz", 2.0)
-
-        self.robot_id = self.get_parameter("robot_id").value
         self.state = RobotState.IDLE
-        self.current_room = "unknown"
+        self.current_task = "standby"
+        self.battery_percent = 100.0
+        self.charging = False
+        self.room_map: dict[str, tuple[float, float]] = {
+            "salon": (1.5, 0.0),
+            "cuisine": (0.0, 3.0),
+            "chambre": (4.0, 2.0),
+            "buanderie": (3.0, 4.0),
+        }
 
-        self.status_pub = self.create_publisher(
-            RobotStatus, f"/joint_vibes/system/status", 10
+        ctrl_grp = MutuallyExclusiveCallbackGroup()
+        timer_grp = MutuallyExclusiveCallbackGroup()
+
+        self.pub_status = self.create_publisher(RobotStatus, "robot/status", 10)
+        self.pub_alert = self.create_publisher(AnomalyAlert, "robot/alerts", 10)
+        self.pub_battery = self.create_publisher(String, "robot/battery", 10)
+        self.pub_cmd_ack = self.create_publisher(String, "robot/cmd_ack", 10)
+
+        self.sub_cmd = self.create_subscription(
+            OvyonCommand, "robot/commands", self.cmd_callback, 10, callback_group=ctrl_grp
         )
-        self.nav_goal_pub = self.create_publisher(
-            NavGoal, "/joint_vibes/navigation/goal", 10
-        )
-        self.ovyon_telemetry_pub = self.create_publisher(
-            String, "/joint_vibes/ovyon/telemetry/outbound", 10
+        self.sub_bump = self.create_subscription(
+            Bool, "robot/bumper", self.bump_callback, 10, callback_group=ctrl_grp
         )
 
-        self.ovyon_cmd_sub = self.create_subscription(
-            OvyonCommand,
-            "/joint_vibes/ovyon/commands/inbound",
-            self.handle_ovyon_command,
-            10,
-            callback_group=self.cb_group,
-        )
+        self.timer_state = self.create_timer(1.0, self.publish_state, callback_group=timer_grp)
+        self.timer_battery = self.create_timer(10.0, self.update_battery, callback_group=timer_grp)
 
-        self.timer = self.create_timer(
-            1.0 / self.get_parameter("state_publish_hz").value,
-            self.publish_status,
-            callback_group=self.cb_group,
-        )
+        self.get_logger().info(f"Robot started — state: {self.state}")
 
-        self.get_logger().info(f"Robot {self.robot_id} started — state: {self.state.value}")
+    def cmd_callback(self, msg: OvyonCommand):
+        command = msg.command.strip().lower()
+        params = json.loads(msg.params) if msg.params else {}
+        self.get_logger().info(f"Received command: {command} {params}")
 
-    def handle_ovyon_command(self, msg: OvyonCommand):
-        self.get_logger().info(f"Command received: {msg.command_type} -> {msg.target}")
-        cmd = msg.command_type
+        try:
+            if command == "goto":
+                self._handle_goto(params)
+            elif command == "patrol":
+                self._handle_patrol(params)
+            elif command == "dock":
+                self._handle_dock()
+            elif command == "speak":
+                self._handle_speak(params)
+            elif command == "set_mode":
+                self._handle_set_mode(params)
+            else:
+                self.get_logger().warn(f"Unknown command: {command}")
 
-        if cmd == "goto":
+            self.publish_ack(command, "ok")
+        except Exception as e:
+            self.get_logger().error(f"Command {command} failed: {e}")
+            self.state = RobotState.ERROR
+            self.current_task = f"error: {e}"
+            self.publish_ack(command, f"error: {e}")
+
+    def _handle_goto(self, params: dict):
+        room = params.get("room")
+        if room and room in self.room_map:
             self.state = RobotState.NAVIGATING
-            goal = NavGoal()
-            goal.goal_type = "room"
-            goal.room_name = msg.target
-            goal.description = msg.parameters_json
-            self.nav_goal_pub.publish(goal)
+            self.current_task = f"goto {room}"
+            x, y = self.room_map[room]
+            self.get_logger().info(f"Navigating to {room} ({x}, {y})")
+        else:
+            raise ValueError(f"Unknown room: {room}")
 
-        elif cmd == "patrol":
-            self.state = RobotState.PATROLLING
-            params = json.loads(msg.parameters_json) if msg.parameters_json else {}
-            self.get_logger().info(f"Patrol mode: {params.get('mode', 'start')}")
+    def _handle_patrol(self, params: dict):
+        self.state = RobotState.PATROLLING
+        mode = params.get("mode", "sequential")
+        interval = params.get("interval_min", 5)
+        self.current_task = f"patrol {mode} every {interval}min"
+        self.get_logger().info(f"Patrolling mode={mode}")
 
-        elif cmd == "dock":
-            self.state = RobotState.DOCKING
-            goal = NavGoal()
-            goal.goal_type = "dock"
-            self.nav_goal_pub.publish(goal)
+    def _handle_dock(self):
+        self.state = RobotState.DOCKING
+        self.current_task = "return to dock"
+        self.get_logger().info("Returning to dock")
 
-        elif cmd == "set_mode":
-            if msg.target == "idle":
-                self.state = RobotState.IDLE
+    def _handle_speak(self, params: dict):
+        message = params.get("message", "")
+        lang = params.get("lang", "fr")
+        self.current_task = f"speak: {message}"
+        self.get_logger().info(f"TTS: [{lang}] {message}")
 
-        self.publish_status()
+    def _handle_set_mode(self, params: dict):
+        mode = params.get("mode", "auto")
+        self.get_logger().info(f"Setting mode to {mode}")
 
-    def publish_status(self):
+    def bump_callback(self, msg: Bool):
+        if msg.data and self.state in (RobotState.NAVIGATING, RobotState.PATROLLING):
+            alert = AnomalyAlert()
+            alert.alert_type = "collision"
+            alert.description = "Bumper triggered"
+            alert.confidence = 1.0
+            self.pub_alert.publish(alert)
+            self.state = RobotState.IDLE
+            self.current_task = "collision recovery"
+            self.get_logger().warn("Collision detected!")
+
+    def update_battery(self):
+        if not self.charging:
+            self.battery_percent = max(0.0, self.battery_percent - 0.1)
+        else:
+            self.battery_percent = min(100.0, self.battery_percent + 0.5)
+
+        if self.battery_percent <= 15.0 and self.state not in (RobotState.DOCKING, RobotState.CHARGING):
+            alert = AnomalyAlert()
+            alert.alert_type = "low_battery"
+            alert.description = f"Battery at {self.battery_percent:.0f}%"
+            alert.confidence = 1.0
+            self.pub_alert.publish(alert)
+            self.get_logger().warn(f"Low battery: {self.battery_percent:.0f}%")
+
+    def publish_state(self):
         msg = RobotStatus()
-        msg.battery_percent = 78.0
-        msg.charging = self.state == RobotState.CHARGING
-        msg.cpu_temp_c = 45.0
-        msg.gpu_temp_c = 50.0
-        msg.state = self.state.value
-        msg.pos_x = 0.0
-        msg.pos_y = 0.0
-        msg.heading_deg = 0.0
-        msg.current_room = self.current_room
-        msg.ovyon_connected = True
-        msg.wifi_signal_dbm = -45.0
-        self.status_pub.publish(msg)
+        msg.state = self.state
+        msg.battery = self.battery_percent
+        msg.task = self.current_task
+        msg.position_x = 0.0
+        msg.position_y = 0.0
+        msg.heading = 0.0
+        self.pub_status.publish(msg)
 
-    def transition_to(self, new_state: RobotState):
-        old = self.state
-        self.state = new_state
-        self.get_logger().info(f"State: {old.value} -> {new_state.value}")
+    def publish_ack(self, command: str, result: str):
+        ack = String()
+        ack.data = json.dumps({"command": command, "result": result, "state": self.state})
+        self.pub_cmd_ack.publish(ack)
 
 
-def main():
-    rclpy.init()
+def main(args=None):
+    rclpy.init(args=args)
     node = RobotLifecycle()
-    rclpy.spin(node)
-    node.destroy_node()
-    rclpy.shutdown()
+    executor = MultiThreadedExecutor(num_threads=4)
+    executor.add_node(node)
+
+    try:
+        executor.spin()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
 
 
 if __name__ == "__main__":

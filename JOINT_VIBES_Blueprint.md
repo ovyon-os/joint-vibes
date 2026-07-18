@@ -1182,6 +1182,50 @@ Aucun produit existant ne combine simultanément :
 
 ---
 
+## 1. ANALYSE CRITIQUE & OPTIMISATIONS TECHNIQUES
+
+### La Bande Passante de micro-ROS (UART vs USB)
+
+* **Le point sensible :** L'architecture mentionne `micro-ROS (UART/USB à 921600 bauds)` pour l'échange entre la couche temps réel (STM32/ESP32) et le Jetson Orin Nano.
+* **L'optimisation :** Si tu passes de la simple navigation (Gen 1) à la manipulation avec un bras articulé à plusieurs degrés de liberté (Gen 2), le flux de données d'odométrie, des joints du bras et des commandes de vitesse va saturer une liaison UART classique à ce débit, entraînant de la latence ou des pertes de paquets critiques.
+* **La solution :** Privilégie une connexion **USB native (CDC)** ou, idéalement pour la robustesse industrielle en robotique, un bus **CAN (ou CAN-FD)** via un transceiver connecté au Jetson. Cela garantira le déterminisme de ton bouton d'arrêt d'urgence hardware.
+
+### La Réalité du Calcul Local : VLM vs Jetson Orin Nano 8GB
+
+* **Le point sensible :** Faire tourner Nav2 + SLAM Toolbox + YOLO-nano + Whisper-tiny + **Phi-3-Vision (4-bit)** en même temps sur un Jetson Orin Nano 8GB (40 TOPS) va saturer la VRAM de la carte, même avec une quantification agressive. Phi-3-Vision à lui seul nécessite une part immense des 8 GB partagés entre le CPU et le GPU.
+* **L'optimisation :** Le VLM local ne doit pas tourner en continu. La couche logique (`genesis-core`) doit l'éveiller uniquement sur déclencheur contextuel (ex: interruption de patrouille pour analyser un objet inconnu, ou commande vocale complexe reçue). Pendant l'activation du VLM, certaines tâches de navigation non critiques doivent être mises en pause ou déchargées.
+
+### La Robustesse Algorithmique du World Engine (`gsplat` + MuJoCo)
+
+* **La transition 3D $\rightarrow$ Simulation :** Le passage automatique d'un nuage de points/splats 3D généré par `gsplat` à un modèle XML MuJoCo (`.xml` MJCF) avec des propriétés physiques (masses, frictions, collisionneurs) est le verrou technique le plus complexe.
+* **L'atténuation :** Il faut prévoir dans le pipeline du hub une étape intermédiaire de segmentation sémantique 3D. Le système doit reconnaître qu'un groupe de splats est une "table" et instancier une primitive géométrique simple (un cube avec des propriétés physiques standards) dans MuJoCo à cette position, plutôt que d'essayer de simuler la physique de maillages complexes bruts.
+
+---
+
+## 2. SYNTHÈSE DES SIMULATIONS FINANCIÈRES (COMPARED)
+
+Pour donner un coup d'œil immédiat et percutant à un investisseur ou à ton mentor, voici la centralisation visuelle de tes trois scénarios :
+
+| Métrique / Scénario | Scénario Pessimiste | Scénario Réaliste | Scénario Optimiste |
+| --- | --- | --- | --- |
+| **Revenus Année 1** | $269\,394 \text{ €}$ | $1\,081\,172 \text{ €}$ | $3\,481\,404 \text{ €}$ |
+| **Revenus Année 3** | $1\,812\,928 \text{ €}$ | $13\,109\,460 \text{ €}$ | $52\,737\,840 \text{ €}$ |
+| **EBITDA Année 1** | $-261\,606 \text{ €}$ | $-144\,828 \text{ €}$ | $+831\,404 \text{ €}$ |
+| **EBITDA Année 3** | $+72\,928 \text{ €}$ | $+5\,109\,460 \text{ €}$ | $+29\,237\,840 \text{ €}$ |
+| **Robots Déployés (Y3)** | $1\,800 \text{ unités}$ | $10\,300 \text{ unités}$ | $36\,500 \text{ unités}$ |
+| **Seuil de Rentabilité** | Fin Année 3 | Début Année 2 | Dès l'Année 1 |
+| **Financement Requis** | $800\text{K€}$ (Seed / 24m) | $1.5\text{M€}$ (Seed / 18m) | $2.5\text{M€}$ (Seed + Subventions) |
+
+---
+
+## 3. LE STRATÉGIQUE "AFRICA-FIRST" : L'ATOUT MAÎTRE POUR LE MENTOR
+
+C'est le point qui va faire briller ton projet lors des pitchs locaux ou devant ton professeur mentor. La résilience aux coupures d'électricité et l'intégration des langues locales (via AION) ne sont pas de simples options, ce sont des barrières à l'entrée majeures pour les géants occidentaux ou asiatiques.
+
+> **Note de positionnement :** Un Roomba ou un robot grand public connecté au cloud devient une brique dysfonctionnelle dès que la connexion internet coupe ou que le serveur distant subit de la latence. J.O.I.N.T. VIBES maintient sa patrouille, son traitement d'image et ses interactions vocales au sein du réseau local de la maison, sans dépendance extérieure. C'est l'argument ultime de souveraineté technologique.
+
+---
+
 ## CONCLUSION
 
 J.O.I.N.T. VIBES est la prochaine frontière naturelle de l'écosystème OVYON.
