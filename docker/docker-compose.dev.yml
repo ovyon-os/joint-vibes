@@ -1,0 +1,45 @@
+# Development override for docker-compose.yml
+# Usage: docker compose -f docker/docker-compose.yml -f docker/docker-compose.dev.yml up
+
+services:
+  ros2-core:
+    volumes:
+      - ../ros2:/workspace:rw
+    environment:
+      - OVYON_ENV=development
+
+  genesis-nav:
+    volumes:
+      - ../ros2:/workspace:rw
+    environment:
+      - OVYON_ENV=development
+
+  genesis-ai-vision:
+    volumes:
+      - ../ai/vision:/app:rw
+      - ai-models:/models:rw
+    environment:
+      - DEVICE=cpu
+      - OVYON_ENV=development
+
+  genesis-ai-audio:
+    volumes:
+      - ../ai/audio:/app:rw
+      - ai-models:/models:rw
+    environment:
+      - OVYON_ENV=development
+
+  genesis-ai-vlm:
+    volumes:
+      - ../ai/vlm:/app:rw
+      - ai-models:/models:rw
+    environment:
+      - DEVICE=cpu
+      - OVYON_ENV=development
+
+  ovyon-bridge:
+    volumes:
+      - ../ovyon-bridge:/app:rw
+    environment:
+      - OVYON_ENV=development
+      - RUST_LOG=debug

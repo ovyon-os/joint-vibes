@@ -1,0 +1,24 @@
+[Unit]
+Description=OVYON JOINT VIBES Robot Stack
+Requires=docker.service
+After=docker.service network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=10
+User=root
+WorkingDirectory=/opt/ovyon/docker
+Environment="OVYON_ENV={ENV}"
+Environment="OVYON_SERIAL={SERIAL}"
+Environment="OVYON_CONFIG=/etc/ovyon/config.toml"
+ExecStartPre=-/usr/bin/docker compose down
+ExecStart=/usr/bin/docker compose up
+ExecStop=/usr/bin/docker compose down
+TimeoutStartSec=120
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

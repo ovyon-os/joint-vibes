@@ -1,44 +1,134 @@
-name: CI
+name: JOINT VIBES CI/CD
 
 on:
   push:
-    branches: [master]
+    branches: [master, develop]
   pull_request:
-    branches: [master]
+    branches: [master, develop]
+  release:
+    types: [published]
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  ros2-build:
-    runs-on: ubuntu-24.04
-    container: ros:jazzy-ros-base
+  lint-rust:
+    name: Lint Rust bridge
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ovyon-bridge
     steps:
       - uses: actions/checkout@v4
-      - name: Build ROS 2 workspace
-        run: |
-          cd ros2
-          apt-get update && apt-get install -y python3-colcon-common-extensions
-          . /opt/ros/jazzy/setup.sh
-          colcon build --symlink-install
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy -- -D warnings
+      - run: cargo test
 
-  rust-build:
-    runs-on: ubuntu-24.04
+  test-python:
+    name: Test Python ROS nodes
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
-      - name: Build OVYON bridge
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
         run: |
-          cd ovyon-bridge
-          cargo build --release
+          python -m pip install --upgrade pip
+          pip install pytest pytest-cov ruff
+          pip install -r ai/vision/requirements.txt
+          pip install -r ai/audio/requirements.txt
+          pip install -r ai/vlm/requirements.txt
+      - name: Lint Python
+        run: ruff check ros2 ai scripts tests
+      - name: Run unit tests
+        run: pytest tests/unit tests/firmware --cov=ros2/src --cov=ai --cov-report=xml
 
-  firmware-build:
-    runs-on: ubuntu-24.04
+  build-docker:
+    name: Build Docker images
+    runs-on: ubuntu-latest
+    needs: [lint-rust, test-python]
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Zephyr
+      - uses: docker/setup-buildx-action@v3
+      - name: Build ROS 2 image
+        run: docker build -f docker/Dockerfile.ros2 -t ovyon/joint-vibes-ros2:${{ github.sha }} .
+      - name: Build AI vision image
+        run: docker build -f ai/vision/Dockerfile -t ovyon/joint-vibes-vision:${{ github.sha }} .
+      - name: Build AI audio image
+        run: docker build -f ai/audio/Dockerfile -t ovyon/joint-vibes-audio:${{ github.sha }} .
+      - name: Build AI VLM image
+        run: docker build -f ai/vlm/Dockerfile -t ovyon/joint-vibes-vlm:${{ github.sha }} .
+      - name: Build bridge image
+        run: docker build -f ovyon-bridge/Dockerfile -t ovyon/joint-vibes-bridge:${{ github.sha }} ovyon-bridge
+
+  publish:
+    name: Publish images
+    runs-on: ubuntu-latest
+    needs: [build-docker]
+    if: github.event_name == 'release'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Tag and push
         run: |
-          pip3 install west
-          cd firmware
-          west init -l .
-          west update
-      - name: Build firmware
+          TAG=${GITHUB_REF#refs/tags/}
+          for img in ros2 vision audio vlm bridge; do
+            docker tag ovyon/joint-vibes-${img}:${{ github.sha }} ovyon/joint-vibes-${img}:${TAG}
+            docker tag ovyon/joint-vibes-${img}:${{ github.sha }} ovyon/joint-vibes-${img}:latest
+            docker push ovyon/joint-vibes-${img}:${TAG}
+            docker push ovyon/joint-vibes-${img}:latest
+          done
+
+  generate-manifest:
+    name: Generate OTA manifest
+    runs-on: ubuntu-latest
+    needs: [publish]
+    if: github.event_name == 'release'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create OTA manifest
         run: |
-          cd firmware
-          west build -b native_posix
+          TAG=${GITHUB_REF#refs/tags/}
+          cat > ota-manifest.json <<EOF
+          {
+            "version": "${TAG}",
+            "channel": "beta",
+            "docker_tag": "${TAG}",
+            "firmware_url": "https://releases.ovyon.io/firmware/${TAG}/joint-vibes-firmware.bin",
+            "release_notes": "https://github.com/ovyon-os/joint-vibes/releases/tag/${TAG}",
+            "mandatory": false
+          }
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ota-manifest
+          path: ota-manifest.json
+
+  security-scan:
+    name: Security scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: "fs"
+          severity: "HIGH,CRITICAL"
+          exit-code: "0"
+          format: "sarif"
+          output: "trivy-results.sarif"
+      - name: Upload scan results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: "trivy-results.sarif"

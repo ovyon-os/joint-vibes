@@ -1,13 +1,22 @@
+import os
+import sys
+import json
 import rclpy
 from rclpy.node import Node
 from rclpy.executors import MultiThreadedExecutor
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from std_msgs.msg import String, Bool
 from geometry_msgs.msg import PoseStamped
 from genesis_msgs.msg import RobotStatus, OvyonCommand, AnomalyAlert
-import json
-import subprocess
-import platform
+
+# Load centralized OVYON configuration
+CONFIG_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "config"))
+if CONFIG_DIR not in sys.path:
+    sys.path.insert(0, CONFIG_DIR)
+from ovyon_config import load_config
+
+
+CONFIG = load_config()
 
 
 class RobotState:
@@ -26,11 +35,9 @@ class RobotLifecycle(Node):
         self.current_task = "standby"
         self.battery_percent = 100.0
         self.charging = False
+        self.safety = CONFIG.get("safety", {})
         self.room_map: dict[str, tuple[float, float]] = {
-            "salon": (1.5, 0.0),
-            "cuisine": (0.0, 3.0),
-            "chambre": (4.0, 2.0),
-            "buanderie": (3.0, 4.0),
+            r["name"]: (r["x"], r["y"]) for r in CONFIG.get("navigation", {}).get("rooms", [])
         }
 
         ctrl_grp = MutuallyExclusiveCallbackGroup()
@@ -128,7 +135,8 @@ class RobotLifecycle(Node):
         else:
             self.battery_percent = min(100.0, self.battery_percent + 0.5)
 
-        if self.battery_percent <= 15.0 and self.state not in (RobotState.DOCKING, RobotState.CHARGING):
+        low_threshold = self.safety.get("low_battery_threshold", 20.0)
+        if self.battery_percent <= low_threshold and self.state not in (RobotState.DOCKING, RobotState.CHARGING):
             alert = AnomalyAlert()
             alert.alert_type = "low_battery"
             alert.description = f"Battery at {self.battery_percent:.0f}%"

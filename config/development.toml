@@ -1,0 +1,62 @@
+# Configuration de développement / simulation
+
+[robot]
+robot_id = "joint_vibes_dev"
+serial_number = "JV-DEV-000001"
+hardware_revision = "gen1"
+ros_domain_id = 42
+
+[network]
+wifi_ssid = ""
+wifi_country = "FR"
+mqtt_broker = "localhost"
+mqtt_port = 1883
+mqtt_use_tls = false
+mqtt_keepalive_sec = 60
+ntp_server = "pool.ntp.org"
+
+[bridge]
+telemetry_interval_sec = 2
+command_timeout_sec = 30
+max_reconnect_attempts = 0
+
+[navigation]
+rooms = [
+    { name = "salon", x = 1.5, y = 0.0, heading = 0.0 },
+    { name = "cuisine", x = 0.0, y = 3.0, heading = 90.0 },
+    { name = "chambre", x = 4.0, y = 2.0, heading = 180.0 },
+    { name = "buanderie", x = 3.0, y = 4.0, heading = 270.0 },
+]
+map_file = "ros2/src/genesis_nav/maps/house.yaml"
+nav2_params = "ros2/src/genesis_nav/config/nav2_params.yaml"
+
+[ai]
+vision_url = "http://localhost:8001"
+audio_url = "http://localhost:8002"
+vlm_url = "http://localhost:8003"
+confidence_threshold = 0.5
+
+[firmware]
+wheel_radius_m = 0.06
+wheel_base_m = 0.24
+ticks_per_rev = 20
+pid_kp = 0.8
+pid_ki = 0.05
+pid_kd = 0.01
+max_rpm = 200.0
+
+[ota]
+enabled = false
+
+[telemetry]
+beta_upload_enabled = false
+upload_endpoint = ""
+sample_interval_sec = 5
+include_camera_preview = false
+
+[safety]
+max_linear_speed = 1.0
+max_angular_speed = 2.5
+collision_stop_delay_ms = 100
+low_battery_threshold = 20.0
+critical_battery_threshold = 10.0

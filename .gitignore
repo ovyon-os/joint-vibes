@@ -50,3 +50,18 @@ Thumbs.db
 # Environment
 .env
 *.env.local
+
+# Provisioning & secrets
+provisioning/
+calibration/
+*.token
+secrets/
+
+# Unit config files
+config/unit-*.toml
+
+# Jetpack / OS images
+*.img
+*.iso
+*.bin
+firmware/*.bin

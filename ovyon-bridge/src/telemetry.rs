@@ -1,4 +1,4 @@
-use crate::config::BridgeConfig;
+use crate::config::AppConfig;
 use rumqttc::AsyncClient;
 use rumqttc::QoS;
 use serde::Serialize;
@@ -33,12 +33,12 @@ pub struct AlertTelemetry {
 }
 
 pub struct TelemetryPublisher {
-    config: Arc<BridgeConfig>,
+    config: Arc<AppConfig>,
     client: AsyncClient,
 }
 
 impl TelemetryPublisher {
-    pub fn new(config: Arc<BridgeConfig>, client: AsyncClient) -> Self {
+    pub fn new(config: Arc<AppConfig>, client: AsyncClient) -> Self {
         Self { config, client }
     }
 

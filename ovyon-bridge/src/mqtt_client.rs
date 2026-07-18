@@ -1,4 +1,4 @@
-use crate::config::BridgeConfig;
+use crate::config::AppConfig;
 use anyhow::Result;
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use std::sync::Arc;
@@ -11,15 +11,21 @@ pub enum MqttMessage {
 }
 
 pub async fn connect(
-    config: Arc<BridgeConfig>,
+    config: Arc<AppConfig>,
     tx: mpsc::Sender<MqttMessage>,
 ) -> Result<AsyncClient> {
     let mut mqtt_opts = MqttOptions::new(
-        &config.robot_id,
-        &config.mqtt_broker,
-        config.mqtt_port,
+        &config.robot.robot_id,
+        &config.network.mqtt_broker,
+        config.network.mqtt_port,
     );
-    mqtt_opts.set_keep_alive(std::time::Duration::from_secs(30));
+    mqtt_opts.set_keep_alive(std::time::Duration::from_secs(
+        config.network.mqtt_keepalive_sec as u64,
+    ));
+
+    if config.network.mqtt_use_tls {
+        mqtt_opts.set_transport(rumqttc::Transport::Tls(rumqttc::TlsConfiguration::default()));
+    }
 
     let (client, mut event_loop) = AsyncClient::new(mqtt_opts, 100);
 

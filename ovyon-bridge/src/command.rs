@@ -1,4 +1,4 @@
-use crate::config::BridgeConfig;
+use crate::config::AppConfig;
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -32,11 +32,11 @@ pub enum RobotCommand {
 }
 
 pub struct CommandHandler {
-    config: Arc<BridgeConfig>,
+    config: Arc<AppConfig>,
 }
 
 impl CommandHandler {
-    pub fn new(config: Arc<BridgeConfig>) -> Self {
+    pub fn new(config: Arc<AppConfig>) -> Self {
         Self { config }
     }
 
@@ -87,5 +87,30 @@ impl CommandHandler {
             "set_mode" => RobotCommand::SetMode(payload.trim_matches('"').to_string()),
             _ => RobotCommand::Unknown(payload.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_config() -> Arc<AppConfig> {
+        Arc::new(AppConfig::load("development").expect("development config"))
+    }
+
+    #[tokio::test]
+    async fn test_goto_command() {
+        let cfg = test_config();
+        let mut handler = CommandHandler::new(cfg);
+        handler
+            .process("ovyon/control/robot_dev/goto", r#"{"room":"salon"}"#)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_unknown_command() {
+        let cfg = test_config();
+        let mut handler = CommandHandler::new(cfg);
+        handler.process("ovyon/control/robot_dev/unknown", "{}").await;
     }
 }

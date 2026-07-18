@@ -1,128 +1,204 @@
 name: joint-vibes
 
+x-common-ros: &common-ros
+  network_mode: host
+  ipc: host
+  privileged: true
+  environment:
+    - RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+    - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-42}
+    - OVYON_ENV=${OVYON_ENV:-production}
+    - OVYON_CONFIG=${OVYON_CONFIG:-/etc/ovyon/config.toml}
+  volumes:
+    - /etc/ovyon/config.toml:/etc/ovyon/config.toml:ro
+    - /dev:/dev
+    - /var/lib/ovyon:/var/lib/ovyon
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "50m"
+      max-file: "3"
+
 services:
   # ─── ROS 2 Core ───────────────────────────────────────
   ros2-core:
     build:
       context: ../ros2
       dockerfile: ../docker/Dockerfile.ros2
-    image: joint-vibes/ros2-core:latest
+    image: ovyon/joint-vibes-ros2:${OVYON_IMAGE_TAG:-latest}
     container_name: joint-vibes-ros2
-    network_mode: host
-    ipc: host
-    privileged: true
-    volumes:
-      - ../ros2:/workspace
-      - /dev:/dev
-    environment:
-      - RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-      - ROS_DOMAIN_ID=42
+    <<: *common-ros
     command: ["ros2", "launch", "genesis_core", "core.launch.py"]
-    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1G
+        reservations:
+          cpus: "0.5"
+          memory: 256M
+    healthcheck:
+      test: ["CMD-SHELL", "ros2 topic list | grep -q /robot/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
   # ─── Navigation (Nav2 + SLAM) ─────────────────────────
   genesis-nav:
-    image: joint-vibes/ros2-core:latest
+    image: ovyon/joint-vibes-ros2:${OVYON_IMAGE_TAG:-latest}
     container_name: joint-vibes-nav
-    network_mode: host
-    ipc: host
-    privileged: true
-    volumes:
-      - ../ros2:/workspace
-      - /dev:/dev
-    environment:
-      - RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-      - ROS_DOMAIN_ID=42
+    <<: *common-ros
     command: ["ros2", "launch", "genesis_nav", "nav.launch.py"]
-    restart: unless-stopped
     depends_on:
-      - ros2-core
+      ros2-core:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1G
+        reservations:
+          cpus: "0.5"
+          memory: 256M
 
   # ─── AI Perception (YOLO) ─────────────────────────────
   genesis-ai-vision:
     build:
       context: ../ai/vision
       dockerfile: Dockerfile
-    image: joint-vibes/ai-vision:latest
+    image: ovyon/joint-vibes-vision:${OVYON_IMAGE_TAG:-latest}
     container_name: joint-vibes-ai-vision
     network_mode: host
     ipc: host
-    runtime: nvidia
-    volumes:
-      - ../ai/vision:/app
+    runtime: ${NVIDIA_RUNTIME:-nvidia}
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
-      - MODEL=YOLO-nano
-    command: ["python3", "serve_yolo.py"]
+      - MODEL_PATH=${MODEL_PATH:-/models/yolov8n.pt}
+      - CONF_THRESHOLD=0.5
+      - PORT=8001
+    volumes:
+      - ai-models:/models:ro
+      - /etc/ovyon/config.toml:/etc/ovyon/config.toml:ro
     restart: unless-stopped
-    depends_on:
-      - ros2-core
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8001/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
 
   # ─── Audio (Whisper STT) ──────────────────────────────
   genesis-ai-audio:
     build:
       context: ../ai/audio
       dockerfile: Dockerfile
-    image: joint-vibes/ai-audio:latest
+    image: ovyon/joint-vibes-audio:${OVYON_IMAGE_TAG:-latest}
     container_name: joint-vibes-ai-audio
     network_mode: host
     ipc: host
-    runtime: nvidia
-    volumes:
-      - ../ai/audio:/app
     environment:
-      - NVIDIA_VISIBLE_DEVICES=all
-    command: ["python3", "serve_whisper.py"]
+      - WHISPER_MODEL=base
+      - DEVICE=cpu
+      - PORT=8002
+    volumes:
+      - ai-models:/models:ro
+      - /etc/ovyon/config.toml:/etc/ovyon/config.toml:ro
     restart: unless-stopped
-    depends_on:
-      - ros2-core
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8002/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
 
   # ─── VLM (Phi-3-Vision) ───────────────────────────────
   genesis-ai-vlm:
     build:
       context: ../ai/vlm
       dockerfile: Dockerfile
-    image: joint-vibes/ai-vlm:latest
+    image: ovyon/joint-vibes-vlm:${OVYON_IMAGE_TAG:-latest}
     container_name: joint-vibes-ai-vlm
     network_mode: host
     ipc: host
-    runtime: nvidia
-    volumes:
-      - ../ai/vlm:/app
+    runtime: ${NVIDIA_RUNTIME:-nvidia}
     environment:
-      - NVIDIA_VISIBLE_DEVICES=all
-    command: ["python3", "serve_phi3v.py"]
+      - VLM_MODEL=microsoft/Phi-3-vision-128k-instruct
+      - DEVICE=auto
+      - PORT=8003
+    volumes:
+      - ai-models:/models:ro
+      - /etc/ovyon/config.toml:/etc/ovyon/config.toml:ro
     restart: unless-stopped
-    depends_on:
-      - ros2-core
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 4G
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8003/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
 
   # ─── OVYON Bridge (Rust) ──────────────────────────────
   ovyon-bridge:
     build:
       context: ../ovyon-bridge
       dockerfile: Dockerfile
-    image: joint-vibes/ovyon-bridge:latest
+    image: ovyon/joint-vibes-bridge:${OVYON_IMAGE_TAG:-latest}
     container_name: joint-vibes-ovyon-bridge
     network_mode: host
-    volumes:
-      - ../ovyon-bridge:/app
     environment:
-      - MQTT_BROKER=localhost:1883
-      - ROS_DOMAIN_ID=42
-    command: ["/app/target/release/ovyon-bridge"]
+      - OVYON_ENV=${OVYON_ENV:-production}
+      - OVYON_CONFIG=${OVYON_CONFIG:-/etc/ovyon/config.toml}
+      - RUST_LOG=${RUST_LOG:-info}
+    volumes:
+      - /etc/ovyon/config.toml:/etc/ovyon/config.toml:ro
+      - /var/lib/ovyon:/var/lib/ovyon
+    command: ["/usr/local/bin/ovyon-bridge", "--env", "${OVYON_ENV:-production}"]
     restart: unless-stopped
-    depends_on:
-      - ros2-core
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep ovyon-bridge >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # ─── Firmware Bridge (micro-ROS) ──────────────────────
   micro-ros-agent:
     image: microros/micro-ros-agent:humble
     container_name: joint-vibes-microros
     network_mode: host
-    command: ["serial", "--dev", "/dev/ttyACM0", "-b", "921600"]
+    ipc: host
+    privileged: true
+    volumes:
+      - /dev:/dev
+    command: ["serial", "--dev", "${MICRO_ROS_PORT:-/dev/ttyACM0}", "-b", "921600"]
     restart: unless-stopped
-    depends_on:
-      - ros2-core
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
 
 volumes:
   ai-models:
+    driver: local
