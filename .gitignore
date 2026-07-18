@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+venv/
+.venv/
+
+# Rust
+ovyon-bridge/target/
+**/Cargo.lock
+
+# ROS 2
+ros2/install/
+ros2/build/
+ros2/log/
+
+# Docker
+**/__pycache__/
+
+# Godot
+world-engine/godot/.godot/
+world-engine/godot/export/
+
+# Simulation
+world-engine/simulation/output/
+*.log
+
+# AI models (downloaded at runtime)
+ai/**/models/*.onnx
+ai/**/models/*.gguf
+!ai/**/models/.gitkeep
+
+# Firmware
+firmware/build/
+firmware/zephyr/
+
+# Hardware
+hardware/cad/*.step
+hardware/cad/*.stl
+
+# Vector DB data
+world-engine/memory/data/*
+
+# OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Environment
+.env
+*.env.local

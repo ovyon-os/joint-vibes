@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  ros2-build:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ROS 2 workspace
+        run: |
+          cd ros2
+          apt-get update && apt-get install -y python3-colcon-common-extensions
+          . /opt/ros/jazzy/setup.sh
+          colcon build --symlink-install
+
+  rust-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build OVYON bridge
+        run: |
+          cd ovyon-bridge
+          cargo build --release
+
+  firmware-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Zephyr
+        run: |
+          pip3 install west
+          cd firmware
+          west init -l .
+          west update
+      - name: Build firmware
+        run: |
+          cd firmware
+          west build -b native_posix

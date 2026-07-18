@@ -1,0 +1,9 @@
+robot_lifecycle:
+  ros__parameters:
+    robot_id: "joint_vibes_001"
+    state_publish_hz: 2.0
+
+system_monitor:
+  ros__parameters:
+    battery_check_hz: 1.0
+    temp_check_hz: 0.5
